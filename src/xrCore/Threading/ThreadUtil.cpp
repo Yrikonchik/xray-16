@@ -141,7 +141,7 @@ void SetCurrentProcessPriorityClass(priority_class cls)
     }
     SetPriorityClass(GetCurrentProcess(), dwPriorityClass);
 }
-#elif defined(XR_PLATFORM_POSIX)
+#elif defined(XR_PLATFORM_POSIX) && !defined(XR_PLATFORM_PS3)
 void SetCurrentThreadName(cpcstr name)
 {
     if (auto error = pthread_setname_np(pthread_self(), name) != 0)
@@ -173,6 +173,9 @@ void SetCurrentProcessPriorityClass(priority_class cls)
 
 }
 #else
+// PS3 lands here: the ppu newlib has no pthread_setname_np(), and PSL1GHT only
+// exposes sysThreadRename() for a sysThreadGetId() value, which its pthread
+// wrapper does not hand out. Thread names are therefore dropped (PS3-STUB).
 void SetCurrentThreadName(cpcstr name) {}
 
 priority_level GetCurrentThreadPriorityLevel() { return priority_level::normal; }

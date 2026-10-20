@@ -496,6 +496,10 @@ void CLocatorAPI::archive::open()
     stat(conv_path, &file_info);
 #   ifdef XR_PLATFORM_APPLE
     modif = file_info.st_mtimespec.tv_sec;
+#   elif defined(XR_PLATFORM_PS3)
+    // PS3: the ppu newlib struct stat has no POSIX.1-2008 nanosecond fields
+    // (st_mtim exists only for __rtems__), so seconds are all there is.
+    modif = file_info.st_mtime;
 #   else
     modif = file_info.st_mtim.tv_sec;
 #   endif
@@ -771,6 +775,11 @@ bool CLocatorAPI::Recurse(pcstr path)
         findData.time_access = fi.st_atimespec.tv_sec;
         findData.time_create = fi.st_ctimespec.tv_sec;
         findData.time_write = fi.st_mtimespec.tv_sec;
+#   elif defined(XR_PLATFORM_PS3)
+        // PS3: no nanosecond fields in the ppu newlib struct stat.
+        findData.time_access = fi.st_atime;
+        findData.time_create = fi.st_ctime;
+        findData.time_write = fi.st_mtime;
 #   else
         findData.time_access = fi.st_atim.tv_sec;
         findData.time_create = fi.st_ctim.tv_sec;

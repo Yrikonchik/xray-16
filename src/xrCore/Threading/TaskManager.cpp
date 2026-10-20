@@ -33,6 +33,9 @@
 #include "sse2neon/sse2neon.h"
 #elif defined(XR_ARCHITECTURE_RISCV)
 #include "sse2rvv/sse2rvv.h"
+#elif defined(XR_PLATFORM_PS3)
+// PS3: the ppu has no xmmintrin.h and nothing in this file uses SIMD
+// intrinsics; the PPC64 branch below only serves other PowerPC targets.
 #elif defined(XR_ARCHITECTURE_PPC64)
 #include <xmmintrin.h>
 #else

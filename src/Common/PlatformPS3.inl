@@ -36,6 +36,31 @@
 #include <utime.h>
 #include <ctime>
 
+/* PS3-STUB: the ppu newlib declares lstat() only for __SPU__, __rtems__ and
+ * Cygwin. The PS3 filesystem has no symlinks, so stat() is the same thing. */
+inline int lstat(const char* path, struct stat* info) { return stat(path, info); }
+
+/* PS3-STUB: newlib declares gethostname() only for Cygwin and RTEMS. The PS3
+ * has no hostname, so report a fixed one instead of failing (xrCore logs it). */
+inline int gethostname(char* name, size_t len)
+{
+    if (!name || len == 0)
+        return -1;
+
+    const char* const host = "ps3";
+    size_t i = 0;
+    for (; host[i] != 0 && (i + 1) < len; ++i)
+        name[i] = host[i];
+    name[i] = 0;
+    return 0;
+}
+
+/* PS3-STUB: newlib has no locale_t (glibc declares it in <locale.h>). Nothing
+ * in the PS3 build uses a real locale; this exists so xr_ini.cpp's
+ * _strtoui64_l() signature compiles. */
+struct PS3LocaleStub;
+typedef struct PS3LocaleStub* locale_t;
+
 // PS3: GameSpy is not built for this platform
 
 #define MAX_PATH PATH_MAX + 1
@@ -114,7 +139,6 @@ inline void OutputDebugString(const char *str) // for linux debugger
 {
     std::cerr << str;
 }
-
 inline unsigned long GetLastError()
 {
     return 0;
