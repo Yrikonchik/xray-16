@@ -34,7 +34,9 @@ if (CCACHE_FOUND)
 endif ()
 
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-    if (CMAKE_CXX_COMPILER_VERSION VERSION_LESS 8.0)
+    # PS3: the ps3dev toolchain only provides ppu-g++ 7.2.0, so the version gate
+    # cannot apply to it. Everything else keeps the >= 8.0 requirement.
+    if (CMAKE_CXX_COMPILER_VERSION VERSION_LESS 8.0 AND NOT XRAY_PS3)
         message(FATAL_ERROR "Building with a gcc version less than 8.0 is not supported.")
     endif()
 elseif (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -141,13 +143,26 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 
 if (NOT WIN32)
-    find_package(SDL2 2.0.18 REQUIRED)
-    find_package(OpenAL REQUIRED)
-    find_package(JPEG)
-    find_package(Ogg REQUIRED)
-    find_package(Vorbis REQUIRED)
-    find_package(Theora REQUIRED)
-    find_package(LZO REQUIRED)
+    if (XRAY_PS3)
+        # PS3: host-style find_package() finds nothing for the ppu, and none of
+        # these libraries exist in $PS3DEV/portlibs. Platform libraries are
+        # provided as stub or ported targets by the file named in
+        # XRAY_PS3_PLATFORM_FILE (set by cmake/ps3-toolchain.cmake).
+        if (NOT XRAY_PS3_PLATFORM_FILE OR NOT EXISTS "${XRAY_PS3_PLATFORM_FILE}")
+            message(FATAL_ERROR
+                "XRAY_PS3 is enabled but XRAY_PS3_PLATFORM_FILE does not name an existing file. "
+                "Configure with -DCMAKE_TOOLCHAIN_FILE=<repo>/cmake/ps3-toolchain.cmake")
+        endif()
+        include("${XRAY_PS3_PLATFORM_FILE}")
+    else()
+        find_package(SDL2 2.0.18 REQUIRED)
+        find_package(OpenAL REQUIRED)
+        find_package(JPEG)
+        find_package(Ogg REQUIRED)
+        find_package(Vorbis REQUIRED)
+        find_package(Theora REQUIRED)
+        find_package(LZO REQUIRED)
+    endif()
     find_package(mimalloc NAMES mimalloc2 mimalloc2.0 mimalloc)
 endif()
 
