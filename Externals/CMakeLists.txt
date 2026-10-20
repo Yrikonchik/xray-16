@@ -1,3 +1,15 @@
+# PS3: every library below is either impossible or untried on the Cell PPU
+# (LuaJIT has no PPC64 support at all - it aborts configure with
+# 'lj_arch.h:320: #error "No support for PPC64"'), and xrCore needs none of
+# them. They are skipped so configure stays quiet and the core milestone can be
+# built; re-enable them one at a time together with the target that consumes
+# them (xrCDB -> OPCODE, xrEngine -> imgui, xrGame -> luabind/LuaJIT/ODE/GameSpy).
+if (XRAY_PS3)
+    message(STATUS "Externals: skipped for the PS3 build "
+                   "(LuaJIT, luabind, xrLuaFix, OPCODE, ode, GameSpy, imgui)")
+    return()
+endif()
+
 if (XRAY_USE_LUAJIT)
     add_subdirectory(LuaJIT-proj)
 else()
