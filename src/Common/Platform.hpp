@@ -1,6 +1,10 @@
 #pragma once
 
-#if defined(_WIN32)
+#if defined(__PPU__) && defined(__lv2ppu__)
+#   define XR_PLATFORM_PS3
+#   define XR_PLATFORM_POSIX
+#   define _XRAY_PLATFORM_MARKER "PS3"
+#elif defined(_WIN32)
 #   define XR_PLATFORM_WINDOWS
 #   define _XRAY_PLATFORM_MARKER "Windows"
 #elif defined(__ANDROID__)
@@ -79,7 +83,9 @@
 #endif
 #include "Common/Compiler.inl"
 
-#if defined(XR_PLATFORM_WINDOWS)
+#if defined(XR_PLATFORM_PS3)
+#include "Common/PlatformPS3.inl"
+#elif defined(XR_PLATFORM_WINDOWS)
 #include "Common/PlatformWindows.inl"
 #elif defined(XR_PLATFORM_LINUX) || defined(XR_PLATFORM_HAIKU)
 #include "Common/PlatformLinux.inl"

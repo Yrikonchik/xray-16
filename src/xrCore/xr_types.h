@@ -58,6 +58,10 @@ constexpr double dbl_eps = type_epsilon<double>;
 
 #if defined(XR_PLATFORM_WINDOWS)
 constexpr size_t max_path = MAX_PATH;
+#elif defined(XR_PLATFORM_PS3)
+// PS3: the ppu newlib defines PATH_MAX (4096) only in <limits.h>, which is not
+// guaranteed to be included before this header, so state the value here.
+constexpr size_t max_path = 4096;
 #elif defined(XR_PLATFORM_POSIX)
 constexpr size_t max_path = PATH_MAX;
 #else
