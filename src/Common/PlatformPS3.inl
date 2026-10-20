@@ -240,9 +240,14 @@ typedef dirent DirEntryType;
 #endif
 
 #define _stricmp stricmp
-#define strcmpi stricmp
+#ifndef strcmpi
+// PS3: the ppu newlib already maps strcmpi to strcasecmp in <string.h>.
+#   define strcmpi stricmp
+#endif
 #define lstrcpy strcpy
-#define stricmp strcasecmp
+#ifndef stricmp
+#   define stricmp strcasecmp
+#endif
 #define strupr SDL_strupr
 // error code numbers from original MS strcpy_s return value
 inline int strcpy_s(char *dest, size_t num, const char *source)
