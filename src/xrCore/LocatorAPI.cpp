@@ -1561,7 +1561,23 @@ void CLocatorAPI::file_from_archive(IReader*& R, pcstr fname, const file& desc)
     VERIFY3(ptr, "cannot create file mapping on file", fname);
 #elif defined(XR_PLATFORM_POSIX)
     u8* ptr = (u8*)::mmap(NULL, sz, PROT_READ, MAP_SHARED, A.hSrcFile, start);
+#   if defined(XR_PLATFORM_PS3)
+    // The PS3 has no real mmap (ps3/platform/src/mman_ps3_stub.c copies the
+    // span into RAM and refuses anything above its limit) and VERIFY3 is a
+    // no-op in release, so an unchecked MAP_FAILED used to produce a
+    // CPackReader over an invalid address and kill the process on the first
+    // byte read. Fail softly: callers already handle a null reader, and large
+    // entries are supposed to go through rs_open().
+    if (ptr == MAP_FAILED)
+    {
+        Msg("! PS3: cannot map [%s] (%lu bytes) - use rs_open() for entries this large", fname,
+            (unsigned long)sz);
+        R = nullptr;
+        return;
+    }
+#   else
     VERIFY3(ptr && ptr != MAP_FAILED, "cannot create file mapping on file", fname);
+#   endif
 #else
 #   error Select or add implementation for your platform
 #endif
@@ -1600,8 +1616,22 @@ void CLocatorAPI::file_from_archive(IReader*& R, pcstr fname, const file& desc)
 void CLocatorAPI::file_from_archive(CStreamReader*& R, pcstr fname, const file& desc)
 {
     archive& A = m_archives[desc.vfs];
+#if defined(XR_PLATFORM_PS3)
+    // An LZO/LzHuf stream cannot be paged, so a compressed entry has no
+    // streaming reader. Report it instead of raising the release-mode assert
+    // dialog: on a console that dialog is indistinguishable from a hang, and
+    // callers of rs_open() can fall back to r_open().
+    if (desc.size_compressed != desc.size_real)
+    {
+        Msg("! PS3: cannot stream compressed [%s] (%lu -> %lu bytes), use r_open()", fname,
+            (unsigned long)desc.size_compressed, (unsigned long)desc.size_real);
+        R = nullptr;
+        return;
+    }
+#else
     R_ASSERT2(desc.size_compressed == desc.size_real,
         make_string("cannot use stream reading for compressed data %s, do not compress data to be streamed", fname));
+#endif
 
     R = xr_new<CStreamReader>();
 #if defined(XR_PLATFORM_WINDOWS)
