@@ -268,6 +268,16 @@ const CLocatorAPI::file* CLocatorAPI::Register(
     return &*result;
 }
 
+#if defined(XR_PLATFORM_PS3)
+// PS3: every on-disk format in this engine was authored for little-endian
+// Windows and the PPU is big-endian, so container fields have to be byte
+// swapped after a raw read. Only the .db/.xdb container is handled here
+// (milestone 4b); the other formats get the same treatment when they are
+// ported.
+inline u32 le_to_host(u32 value) { return __builtin_bswap32(value); }
+inline u16 le_to_host(u16 value) { return __builtin_bswap16(value); }
+#endif
+
 #if defined(XR_PLATFORM_WINDOWS)
 IReader* open_chunk(void* ptr, u32 ID, pcstr archiveName, size_t archiveSize, bool shouldDecrypt = false)
 {
@@ -345,9 +355,15 @@ IReader* open_chunk(int fd, u32 ID, pcstr archiveName, size_t archiveSize, bool 
             return nullptr;
         else if (read_byte == 0)
             return nullptr;
+#if defined(XR_PLATFORM_PS3)
+        dwType = le_to_host(dwType);
+#endif
 
         u32 tempSize = 0;
         read_byte = _read(fd, &tempSize, 4);
+#if defined(XR_PLATFORM_PS3)
+        tempSize = le_to_host(tempSize);
+#endif
         dwSize = tempSize;
         if (read_byte == -1)
             return nullptr;
@@ -647,19 +663,7 @@ void CLocatorAPI::ProcessOne(pcstr path, const _finddata_t& entry)
     else
     {
         if (strext(N) && (0 == strncmp(strext(N), ".db", 3) || 0 == strncmp(strext(N), ".xdb", 4)))
-        {
-#if defined(XR_PLATFORM_PS3)
-            // PS3-STUB: the .db/.xdb container is little-endian and IReader
-            // still reads it raw, so on the big-endian PPU every chunk size and
-            // file header comes out byte-swapped. Until the archive reader is
-            // made endian-safe (milestone 4b) an archive is only registered, so
-            // the scan log shows it was found, and never parsed.
-            Msg("! PS3: archive found but not parsed yet: %s", N);
-            Register(N, VFS_STANDARD_FILE, 0, 0, entry.size, entry.size, (u32)entry.time_write);
-#else
             ProcessArchive(N);
-#endif
-        }
         else
             Register(N, VFS_STANDARD_FILE, 0, 0, entry.size, entry.size, (u32)entry.time_write);
     }
@@ -2126,6 +2130,13 @@ CLocatorAPI::archive_file_header::archive_file_header(IReader& reader)
     size_real = reader.r_u32();
     size_compr = reader.r_u32();
     crc = reader.r_u32();
+#if defined(XR_PLATFORM_PS3)
+    // PS3: the archive's file table is little-endian, see open_chunk().
+    size = le_to_host(size);
+    size_real = le_to_host(size_real);
+    size_compr = le_to_host(size_compr);
+    crc = le_to_host(crc);
+#endif
 
     const size_t name_length = size - ELEMENTS_SIZE;
     VERIFY(name_length < sizeof(name));
@@ -2134,6 +2145,9 @@ CLocatorAPI::archive_file_header::archive_file_header(IReader& reader)
     name[name_length] = 0;
 
     ptr = reader.r_u32();
+#if defined(XR_PLATFORM_PS3)
+    ptr = le_to_host(ptr);
+#endif
 }
 
 CLocatorAPI::archive_file_header::archive_file_header(IWriter& writer,
