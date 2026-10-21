@@ -36,6 +36,14 @@
 #include <utime.h>
 #include <ctime>
 
+/* PS3: the running application is mounted at SYS_APP_HOME. PSL1GHT declares it
+ * in <sys/paths.h> as "/app_home". On the HEN console used for testing this
+ * mount turned out to be the directory holding the .pkg files, not the
+ * application's USRDIR, so it is only a last-resort default: the game passes
+ * -fsltx <path> and $fs_root$ follows that instead. */
+#include <sys/paths.h>
+#define XR_PS3_APP_HOME SYS_APP_HOME
+
 /* PS3-STUB: the ppu newlib declares lstat() only for __SPU__, __rtems__ and
  * Cygwin. The PS3 filesystem has no symlinks, so stat() is the same thing. */
 inline int lstat(const char* path, struct stat* info) { return stat(path, info); }

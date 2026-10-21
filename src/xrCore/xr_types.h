@@ -68,6 +68,15 @@ constexpr size_t max_path = PATH_MAX;
 #error Define here lenght of the file paths strings for your platform
 #endif
 
+// PS3: the ppu newlib printf does not implement %zu/%zd - it prints the literal
+// "zu" instead. size_t is unsigned long under LP64 there, so PS3 logs use %lu.
+// Everywhere else the standard length modifier stays.
+#if defined(XR_PLATFORM_PS3)
+#   define XR_FMT_SIZE_T "%lu"
+#else
+#   define XR_FMT_SIZE_T "%zu"
+#endif
+
 using string16 = char[16];
 using string32 = char[32];
 using string64 = char[64];

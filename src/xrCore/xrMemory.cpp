@@ -139,6 +139,11 @@ XRCORE_API void vminfo(size_t* _free, size_t* reserved, size_t* committed)
         *reserved = B_PAGE_SIZE * (uint64)info.cached_pages;
         *committed = B_PAGE_SIZE * (uint64)info.used_pages;
     }
+#elif defined(XR_PLATFORM_PS3)
+    // PS3-STUB: PSL1GHT exposes no user-memory query (no sysMemoryInfo wrapper
+    // in <sys/memory.h>), so report zeros rather than leave the out-params
+    // uninitialized.
+    *_free = *reserved = *committed = 0;
 #endif
 }
 
@@ -146,7 +151,7 @@ XRCORE_API void log_vminfo()
 {
     size_t w_free, w_reserved, w_committed;
     vminfo(&w_free, &w_reserved, &w_committed);
-    Msg("* [ %s ]: free[%zu K], reserved[%zu K], committed[%zu K]", SDL_GetPlatform(), w_free / 1024, w_reserved / 1024, w_committed / 1024);
+    Msg("* [ %s ]: free[" XR_FMT_SIZE_T " K], reserved[" XR_FMT_SIZE_T " K], committed[" XR_FMT_SIZE_T " K]", SDL_GetPlatform(), w_free / 1024, w_reserved / 1024, w_committed / 1024);
 }
 
 size_t xrMemory::mem_usage()

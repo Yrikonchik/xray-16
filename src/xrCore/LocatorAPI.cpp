@@ -647,7 +647,19 @@ void CLocatorAPI::ProcessOne(pcstr path, const _finddata_t& entry)
     else
     {
         if (strext(N) && (0 == strncmp(strext(N), ".db", 3) || 0 == strncmp(strext(N), ".xdb", 4)))
+        {
+#if defined(XR_PLATFORM_PS3)
+            // PS3-STUB: the .db/.xdb container is little-endian and IReader
+            // still reads it raw, so on the big-endian PPU every chunk size and
+            // file header comes out byte-swapped. Until the archive reader is
+            // made endian-safe (milestone 4b) an archive is only registered, so
+            // the scan log shows it was found, and never parsed.
+            Msg("! PS3: archive found but not parsed yet: %s", N);
+            Register(N, VFS_STANDARD_FILE, 0, 0, entry.size, entry.size, (u32)entry.time_write);
+#else
             ProcessArchive(N);
+#endif
+        }
         else
             Register(N, VFS_STANDARD_FILE, 0, 0, entry.size, entry.size, (u32)entry.time_write);
     }
@@ -704,7 +716,11 @@ bool CLocatorAPI::Recurse(pcstr path)
     intptr_t handle = _findfirst(scanPath, &findData);
     if (handle == -1)
         return false;
-#elif defined(XR_PLATFORM_ANDROID)
+#elif defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_PS3)
+    // PS3: PSL1GHT's libsysbase ships a glob() stub (100 bytes: it reports
+    // ENOSYS to errfunc and returns success without touching glob_t), so the
+    // POSIX branch below cannot be used. opendir/readdir are real, so the
+    // directory is listed by hand - same code Android already needs.
     xr_vector<xr_string> entries;
     const size_t scanLength = xr_strlen(scanPath);
     if (scanLength > 0 && scanPath[scanLength - 1] == '*')
@@ -747,7 +763,7 @@ bool CLocatorAPI::Recurse(pcstr path)
     {
 #if defined(XR_PLATFORM_WINDOWS)
         // do nothing
-#elif defined(XR_PLATFORM_ANDROID)
+#elif defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_PS3)
         xr_strcpy(findData.name, entries[handle - done].c_str());
         struct stat fi{};
         if (stat(findData.name, &fi) != 0)
@@ -756,9 +772,16 @@ bool CLocatorAPI::Recurse(pcstr path)
             continue;
         }
         findData.size = fi.st_size;
+#if defined(XR_PLATFORM_PS3)
+        // PS3: no nanosecond fields in the ppu newlib struct stat.
+        findData.time_access = fi.st_atime;
+        findData.time_create = fi.st_ctime;
+        findData.time_write = fi.st_mtime;
+#else
         findData.time_access = fi.st_atim.tv_sec;
         findData.time_create = fi.st_ctim.tv_sec;
         findData.time_write = fi.st_mtim.tv_sec;
+#endif
         switch (fi.st_mode & S_IFMT)
         {
         case S_IFDIR: findData.attrib = _A_SUBDIR; break;
@@ -828,7 +851,7 @@ bool CLocatorAPI::Recurse(pcstr path)
     }
 #ifdef XR_PLATFORM_WINDOWS
     _findclose(handle);
-#elif defined(XR_PLATFORM_ANDROID)
+#elif defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_PS3)
     // The directory stream is closed immediately after collecting its entries.
 #elif defined(XR_PLATFORM_POSIX)
     globfree(&globbuf);
@@ -878,7 +901,20 @@ void CLocatorAPI::setup_fs_path(pcstr fs_name)
 
     string_path full_current_directory;
 
-#if defined(XR_PLATFORM_WINDOWS)
+#if defined(XR_PLATFORM_PS3)
+    // PS3: no symlinks, no install tree and no realpath(). $fs_root$ is either
+    // the directory of the fsgame.ltx that was passed in, or the application's
+    // own mount point. In the default case the working directory is moved there
+    // so that relative lookups (fsgame.ltx itself, first of all) resolve inside
+    // the application directory, the way they do on Windows.
+    if (fs_path[0] != 0)
+        xr_strcpy(full_current_directory, fs_path);
+    else
+    {
+        xr_strcpy(full_current_directory, XR_PS3_APP_HOME "/");
+        chdir(full_current_directory);
+    }
+#elif defined(XR_PLATFORM_WINDOWS)
     _fullpath(full_current_directory, fs_path, sizeof full_current_directory);
 #elif defined(XR_PLATFORM_POSIX)
     if (SDL_strlen(fs_path) != 0)
@@ -1089,7 +1125,7 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
     };
 
     const size_t M2 = Memory.mem_usage();
-    Msg("FS: %zu files cached %zu archives, %zuKb memory used.", m_files.size(), m_archives.size(), (M2 - M1) / 1024);
+    Msg("FS: " XR_FMT_SIZE_T " files cached " XR_FMT_SIZE_T " archives, " XR_FMT_SIZE_T "Kb memory used.", m_files.size(), m_archives.size(), (M2 - M1) / 1024);
 
     m_Flags.set(flReady, true);
 
