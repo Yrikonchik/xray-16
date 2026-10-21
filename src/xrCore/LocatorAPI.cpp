@@ -26,7 +26,14 @@
 
 constexpr size_t VFS_STANDARD_FILE = std::numeric_limits<size_t>::max();
 
+#if defined(XR_PLATFORM_PS3)
+// The PS3 reads level.geom (57 MB) through these windows; 1 MiB meant ~2x read
+// amplification and 114 small mallocs per level. The window is clamped to the
+// entry size in CStreamReader::construct(), so small entries do not pay for it.
+const u32 BIG_FILE_READER_WINDOW_SIZE = 8 * 1024 * 1024;
+#else
 const u32 BIG_FILE_READER_WINDOW_SIZE = 1024 * 1024;
+#endif
 
 xr_unique_ptr<CLocatorAPI> xr_FS;
 

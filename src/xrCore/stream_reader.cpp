@@ -27,6 +27,13 @@ void CStreamReader::construct(int file_mapping_handle, const size_t& start_offse
     m_file_size = file_size;
     m_archive_size = archive_size;
     m_window_size = std::max(window_size, static_cast<size_t>(FS.dwAllocGranularity));
+#if defined(XR_PLATFORM_PS3)
+    // map() can only clamp the window to the whole archive, and the PS3 window
+    // is 8 MiB: without this, every rs_open() of a small entry would map (and
+    // read) 8 MiB of the archive.
+    if (m_window_size > m_file_size)
+        m_window_size = std::max(m_file_size, static_cast<size_t>(FS.dwAllocGranularity));
+#endif
 
     map(0);
 }
