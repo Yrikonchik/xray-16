@@ -68,7 +68,16 @@ public:
     }
 };
 
+#if defined(XR_PLATFORM_PS3)
+// PS3: these arrays live in TLS, so every thread pays for them. Task is 128
+// bytes, so 4096 slots cost 512 KiB of TLS per thread plus a 32 KiB queue,
+// while the engine never has more than a few dozen tasks in flight
+// (ParallelFor splits a range into ~worker-count pieces). 1024 slots keep a
+// 100x margin and cut the per-thread cost to 128 KiB + 8 KiB.
+static constexpr size_t TASK_STORAGE_SIZE = TaskStorageSize::Get<10>(); // 1024 tasks
+#else
 static constexpr size_t TASK_STORAGE_SIZE = TaskStorageSize::Get<12>(); // 4096 tasks
+#endif
 static constexpr size_t TASK_STORAGE_MASK = TASK_STORAGE_SIZE - 1;
 
 class TaskAllocator

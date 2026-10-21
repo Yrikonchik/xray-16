@@ -7,7 +7,13 @@
 
 #define HEAP_ALLOC(var, size) lzo_align_t __LZO_MMODEL var[((size) + (sizeof(lzo_align_t) - 1)) / sizeof(lzo_align_t)]
 
+#if defined(XR_PLATFORM_PS3)
+// PS3: see rt_compressor.cpp - no LZO compression on the PS3 yet, so this
+// 448 KiB array is not worth its TLS cost in every thread.
+static lzo_voidp rtc9_wrkmem = nullptr;
+#else
 thread_local HEAP_ALLOC(rtc9_wrkmem, LZO1X_999_MEM_COMPRESS);
+#endif
 
 static u8* _LZO_Dictionary = nullptr;
 static u32 _LZO_DictionarySize = 0;

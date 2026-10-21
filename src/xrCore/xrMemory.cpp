@@ -15,6 +15,8 @@
 #include <OS.h>
 #include <sys/time.h>
 #include <sys/resource.h>
+#elif defined(XR_PLATFORM_PS3)
+#include "ps3_memory_info.h"
 #endif
 
 // On other platforms these options are controlled by CMake
@@ -140,10 +142,19 @@ XRCORE_API void vminfo(size_t* _free, size_t* reserved, size_t* committed)
         *committed = B_PAGE_SIZE * (uint64)info.used_pages;
     }
 #elif defined(XR_PLATFORM_PS3)
-    // PS3-STUB: PSL1GHT exposes no user-memory query (no sysMemoryInfo wrapper
-    // in <sys/memory.h>), so report zeros rather than leave the out-params
-    // uninitialized.
-    *_free = *reserved = *committed = 0;
+    // PS3: user memory from LV2 syscall 352 (ps3/platform/src/memory_info_ps3.c).
+    size_t total_memory = 0;
+    size_t available_memory = 0;
+    if (ps3GetUserMemorySize(&total_memory, &available_memory) == 0)
+    {
+        *_free = available_memory;
+        *reserved = 0;
+        *committed = total_memory - available_memory;
+    }
+    else
+    {
+        *_free = *reserved = *committed = 0;
+    }
 #endif
 }
 
@@ -172,6 +183,14 @@ size_t xrMemory::mem_usage()
     system_info info;
     get_system_info(&info);
     return B_PAGE_SIZE * (uint64)info.used_pages;
+#elif defined(XR_PLATFORM_PS3)
+    // PS3: used user memory. The PPU has no getrusage/mallinfo; LV2 syscall
+    // 352 reports total and available user memory (see ps3_memory_info.h).
+    size_t total_memory = 0;
+    size_t available_memory = 0;
+    if (ps3GetUserMemorySize(&total_memory, &available_memory) != 0)
+        return 0;
+    return total_memory - available_memory;
 #else
     return 0;
 #endif
