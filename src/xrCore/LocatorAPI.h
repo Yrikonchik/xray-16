@@ -159,6 +159,16 @@ private:
     files_set m_files;
     bool bNoRecurse{ true };
 
+#if defined(XR_PLATFORM_PS3)
+    // PS3: archives register their files in sorted order, so consecutive
+    // entries usually share the parent folder. Remembering the last ensured
+    // folder turns one tree descent per path component into a single strcmp
+    // for most entries. Only used while the filesystem is being built
+    // (flReady is false), when nothing is removed.
+    string_path m_register_last_folder{};
+    bool m_register_last_folder_valid{ false };
+#endif
+
     Lock* m_auth_lock;
     u64 m_auth_code{};
 

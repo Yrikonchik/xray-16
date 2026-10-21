@@ -237,6 +237,19 @@ const CLocatorAPI::file* CLocatorAPI::Register(
     // otherwise insert file
     auto result = m_files.insert(desc).first;
 
+#if defined(XR_PLATFORM_PS3)
+    // The parent folder (and its whole chain) was already ensured by the
+    // previous call if it is the same one - see the member's comment.
+    string_path parent_folder;
+    const bool cache_folder = !m_Flags.is(flReady);
+    if (cache_folder)
+    {
+        _splitpath(desc.name, nullptr, parent_folder, nullptr, nullptr);
+        if (m_register_last_folder_valid && 0 == xr_strcmp(parent_folder, m_register_last_folder))
+            return &*result;
+    }
+#endif
+
     // Try to register folder(s)
     string_path temp;
     xr_strcpy(temp, sizeof temp, desc.name);
@@ -265,6 +278,13 @@ const CLocatorAPI::file* CLocatorAPI::Register(
         if (xr_strlen(temp))
             temp[xr_strlen(temp) - 1] = 0;
     }
+#if defined(XR_PLATFORM_PS3)
+    if (cache_folder)
+    {
+        xr_strcpy(m_register_last_folder, sizeof m_register_last_folder, parent_folder);
+        m_register_last_folder_valid = true;
+    }
+#endif
     return &*result;
 }
 
@@ -412,6 +432,13 @@ IReader* open_chunk(int fd, u32 ID, pcstr archiveName, size_t archiveSize, bool 
 void CLocatorAPI::LoadArchive(archive& A, pcstr entrypoint)
 {
     ZoneScoped;
+#if defined(XR_PLATFORM_PS3)
+    // PS3: FS init is dominated by archive parsing; log the split between
+    // "read + decrypt + LzHuf decode of the file table" and the per-entry
+    // Register() calls so a slow boot can be attributed.
+    CTimer t_load;
+    t_load.Start();
+#endif
 
     // Create base path
     string_path fs_entry_point;
@@ -475,6 +502,10 @@ void CLocatorAPI::LoadArchive(archive& A, pcstr entrypoint)
 
     R_ASSERT(hdr);
 
+#if defined(XR_PLATFORM_PS3)
+    const float decode_sec = t_load.GetElapsed_sec();
+    u32 n_entries = 0;
+#endif
     while (!hdr->eof())
     {
         archive_file_header header{ *hdr };
@@ -482,8 +513,16 @@ void CLocatorAPI::LoadArchive(archive& A, pcstr entrypoint)
         string_path full;
         strconcat(full, fs_entry_point, header.name);
         Register(full, A.vfs_idx, header.crc, header.ptr, header.size_real, header.size_compr, A.modif);
+#if defined(XR_PLATFORM_PS3)
+        ++n_entries;
+#endif
     }
     hdr->close();
+#if defined(XR_PLATFORM_PS3)
+    const float total_sec = t_load.GetElapsed_sec();
+    Msg("[ps3] archive %s: %u entries, decode %.3f s, register %.3f s",
+        A.path.c_str(), n_entries, decode_sec, total_sec - decode_sec);
+#endif
 } //-V773
 
 void CLocatorAPI::archive::open()
@@ -1041,6 +1080,10 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
     char _delimiter = '|'; //','
     if (m_Flags.is(flReady))
         return;
+#if defined(XR_PLATFORM_PS3)
+    m_register_last_folder[0] = 0;
+    m_register_last_folder_valid = false;
+#endif
     CTimer t;
     t.Start();
     Log("Initializing File System...");
@@ -1065,7 +1108,16 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
     else
     {
         ZoneScopedN("Process FS ltx");
+#if defined(XR_PLATFORM_PS3)
+        // PS3: init is measured end to end; these lines say which part of it
+        // is the archive scan (per-alias) and which is the .ltx itself.
+        CTimer t_phase;
+        t_phase.Start();
+#endif
         IReader* pFSltx = setup_fs_ltx(fs_name);
+#if defined(XR_PLATFORM_PS3)
+        Msg("[ps3] setup_fs_ltx: %.3f s", t_phase.GetElapsed_sec());
+#endif
 
         // append all pathes
         string_path id, root, add, def, capt;
@@ -1114,7 +1166,13 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
 
             FS_Path* P = xr_new<FS_Path>(p_it != m_paths.end() ? p_it->second->m_Path : root, lp_add, lp_def, lp_capt, fl);
             bNoRecurse = !(fl & FS_Path::flRecurse);
+#if defined(XR_PLATFORM_PS3)
+            t_phase.Start();
+#endif
             Recurse(P->m_Path);
+#if defined(XR_PLATFORM_PS3)
+            Msg("[ps3] alias %s: recurse %.3f s", id, t_phase.GetElapsed_sec());
+#endif
             auto I = m_paths.emplace(xr_strdup(id), P);
 #ifndef DEBUG
             m_Flags.set(flCacheFiles, false);
@@ -2017,6 +2075,9 @@ void CLocatorAPI::set_file_age(pcstr nm, u32 age)
 
 void CLocatorAPI::rescan_path(pcstr full_path, bool bRecurse)
 {
+#if defined(XR_PLATFORM_PS3)
+    m_register_last_folder_valid = false; // entries are about to be removed
+#endif
     file desc;
     desc.name = full_path;
     files_it I = m_files.lower_bound(desc);
