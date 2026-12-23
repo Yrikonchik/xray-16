@@ -23,6 +23,8 @@ class CSoundRender_CorePS3 : public CSoundRender_Core
     u32 m_pumped_blocks = 0;
     u32 m_empty_pumps = 0;
     u32 m_max_pump_blocks = 0;
+    xr_vector<float> m_dump_data;
+    u32 m_dump_blocks = 0;
 
     static bool mix_filler(float* block, const ps3audio::PcmLayout& layout, void* user);
     void pump_audio();

@@ -1,5 +1,8 @@
 #include "stdafx.h"
 
+#include <cstdio>
+#include <cstring>
+
 #include "SoundRender_CorePS3.h"
 #include "SoundRender_TargetPS3.h"
 
@@ -95,6 +98,8 @@ void CSoundRender_CorePS3::_initialize()
     }
 
     supports_float_pcm = psSoundFlags.test(ss_UseFloat32);
+    m_dump_data.resize(320u * m_layout.block_frames * m_layout.channels);
+    m_dump_blocks = 0;
     inherited::_initialize();
 
     for (u32 tit = 0; tit < u32(psSoundTargets); ++tit)
@@ -129,6 +134,20 @@ void CSoundRender_CorePS3::_restart()
 
 void CSoundRender_CorePS3::_clear()
 {
+    if (!m_dump_data.empty() && m_dump_blocks != 0)
+    {
+        const size_t samples = static_cast<size_t>(m_dump_blocks) * m_layout.block_frames * m_layout.channels;
+        std::FILE* file = std::fopen("/dev_hdd0/tmp/ps3_sound_mix.raw", "wb");
+        if (file != nullptr)
+        {
+            std::fwrite(m_dump_data.data(), sizeof(float), samples, file);
+            std::fclose(file);
+            Msg("[ps3] sound core: wrote %u mixed blocks (%u bytes) to /dev_hdd0/tmp/ps3_sound_mix.raw",
+                (unsigned)m_dump_blocks, (unsigned)(samples * sizeof(float)));
+        }
+    }
+    m_dump_data.clear();
+    m_dump_blocks = 0;
     if (m_render_calls != 0)
         Msg("[ps3] sound core: renders %u, emptied blocks %u, empty renders %u, max blocks/render %u, "
             "ring underruns %u",
@@ -168,6 +187,14 @@ bool CSoundRender_CorePS3::mix_filler(float* block, const ps3audio::PcmLayout& l
     }
     if (self->m_master_volume != 1.0f)
         ps3audio::scale_block(block, layout.block_frames, layout.channels, self->m_master_volume);
+    const size_t block_samples = static_cast<size_t>(layout.block_frames) * layout.channels;
+    if (self->m_dump_blocks < 320 &&
+        (static_cast<size_t>(self->m_dump_blocks) + 1) * block_samples <= self->m_dump_data.size())
+    {
+        std::memcpy(self->m_dump_data.data() + static_cast<size_t>(self->m_dump_blocks) * block_samples,
+            block, block_samples * sizeof(float));
+        ++self->m_dump_blocks;
+    }
     return true;
 }
 
