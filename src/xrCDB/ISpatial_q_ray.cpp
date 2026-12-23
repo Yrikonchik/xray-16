@@ -4,7 +4,9 @@
 #include "xrCore/Threading/Lock.hpp"
 #include "xrCore/Threading/ScopeLock.hpp"
 
-#if defined(XR_ARCHITECTURE_X86) || defined(XR_ARCHITECTURE_X64) || defined(XR_ARCHITECTURE_E2K) || defined(XR_ARCHITECTURE_PPC64)
+#if defined(XR_PLATFORM_PS3)
+// PS3: the Cell PPU has no SSE intrinsics/header; the scalar FPU path below is used.
+#elif defined(XR_ARCHITECTURE_X86) || defined(XR_ARCHITECTURE_X64) || defined(XR_ARCHITECTURE_E2K) || defined(XR_ARCHITECTURE_PPC64)
 #include <xmmintrin.h>
 #elif defined(XR_ARCHITECTURE_ARM) || defined(XR_ARCHITECTURE_ARM64)
 #include "sse2neon/sse2neon.h"
@@ -138,6 +140,7 @@ ICF bool isect_fpu(const Fvector& min, const Fvector& max, const ray_t& ray, Fve
     return false;
 }
 
+#if !defined(XR_PLATFORM_PS3)
 // turn those verbose intrinsics into something readable.
 #define loadps(mem) _mm_load_ps((const float* const)(mem))
 #define storess(ss, mem) _mm_store_ss((float* const)(mem), (ss))
@@ -209,6 +212,7 @@ ICF bool isect_sse(const aabb_t& box, const ray_t& ray, float& dist)
 #undef subps
 #undef rotatelps
 #undef muxhps
+#endif // !XR_PLATFORM_PS3
 
 template <bool b_use_sse, bool b_first, bool b_nearest>
 class alignas(16) ray_walker
@@ -259,6 +263,7 @@ public:
         BB.set(n_C.x - n_vR, n_C.y - n_vR, n_C.z - n_vR, n_C.x + n_vR, n_C.y + n_vR, n_C.z + n_vR);
         return isect_fpu(BB.vMin, BB.vMax, ray, coord);
     }
+#if !defined(XR_PLATFORM_PS3)
     // sse
     ICF bool _box_sse(const Fvector& n_C, const float n_R, float& dist)
     {
@@ -279,9 +284,20 @@ public:
 
         return isect_sse(box, ray, dist);
     }
+#endif
     void walk(ISpatial_NODE* N, Fvector& n_C, float n_R)
     {
         // Actual ray/aabb test
+#if defined(XR_PLATFORM_PS3)
+        {
+            // use FPU (the PS3 Cell PPU has no SSE path)
+            Fvector P;
+            if (!_box_fpu(n_C, n_R, P))
+                return;
+            if (P.distance_to_sqr(ray.pos) > range2)
+                return;
+        }
+#else
         if constexpr (b_use_sse)
         {
             // use SSE
@@ -300,6 +316,7 @@ public:
             if (P.distance_to_sqr(ray.pos) > range2)
                 return;
         }
+#endif
 
         // test items
         for (auto& it : N->items)

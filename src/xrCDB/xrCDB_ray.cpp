@@ -4,7 +4,9 @@
 #include "xrCore/_fbox.h"
 #include "xrCDB.h"
 
-#if defined(XR_ARCHITECTURE_X86) || defined(XR_ARCHITECTURE_X64) || defined(XR_ARCHITECTURE_E2K) || defined(XR_ARCHITECTURE_PPC64)
+#if defined(XR_PLATFORM_PS3)
+// PS3: the Cell PPU has no SSE intrinsics/header; the scalar FPU path below is used.
+#elif defined(XR_ARCHITECTURE_X86) || defined(XR_ARCHITECTURE_X64) || defined(XR_ARCHITECTURE_E2K) || defined(XR_ARCHITECTURE_PPC64)
 #include <xmmintrin.h>
 #elif defined(XR_ARCHITECTURE_ARM) || defined(XR_ARCHITECTURE_ARM64)
 #include "sse2neon/sse2neon.h"
@@ -139,6 +141,7 @@ ICF bool isect_fpu(const Fvector& min, const Fvector& max, const ray_t& ray, Fve
     return false;
 }
 
+#if !defined(XR_PLATFORM_PS3)
 // turn those verbose intrinsics into something readable.
 #define loadps(mem) _mm_load_ps((const float* const)(mem))
 #define storess(ss, mem) _mm_store_ss((float* const)(mem), (ss))
@@ -210,6 +213,7 @@ ICF bool isect_sse(const aabb_t& box, const ray_t& ray, float& dist)
 #undef subps
 #undef rotatelps
 #undef muxhps
+#endif // !XR_PLATFORM_PS3
 
 template <bool bUseSSE, bool bCull, bool bFirst, bool bNearest>
 class alignas(16) ray_collider
@@ -262,6 +266,7 @@ public:
         BB.vMax.add(bCenter, bExtents);
         return isect_fpu(BB.vMin, BB.vMax, ray, coord);
     }
+#if !defined(XR_PLATFORM_PS3)
     // sse
     ICF bool _box_sse(const Fvector& bCenter, const Fvector& bExtents, float& dist)
     {
@@ -280,6 +285,7 @@ public:
 
         return isect_sse(box, ray, dist);
     }
+#endif
 
     IC bool _tri(u32* p, float& u, float& v, float& range)
     {
@@ -389,10 +395,22 @@ public:
     }
     void _stab(const AABBNoLeafNode* node)
     {
+#if !defined(XR_PLATFORM_PS3)
         // Should help
         _mm_prefetch((char*)node->GetNeg(), _MM_HINT_NTA);
+#endif
 
         // Actual ray/aabb test
+#if defined(XR_PLATFORM_PS3)
+        {
+            // use FPU (the PS3 Cell PPU has no SSE path)
+            Fvector P;
+            if (!_box_fpu((Fvector&)node->mAABB.mCenter, (Fvector&)node->mAABB.mExtents, P))
+                return;
+            if (P.distance_to_sqr(ray.pos) > rRange2)
+                return;
+        }
+#else
         if constexpr (bUseSSE)
         {
             // use SSE
@@ -411,6 +429,7 @@ public:
             if (P.distance_to_sqr(ray.pos) > rRange2)
                 return;
         }
+#endif
 
         // 1st chield
         if (node->HasLeaf())
