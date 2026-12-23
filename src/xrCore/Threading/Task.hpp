@@ -190,7 +190,10 @@ public:
     [[nodiscard]]
     bool IsFinished() const noexcept
     {
-        return GetJobsCount() == 0;
+        // Acquire pairs with the acq_rel fetch_sub in operator(); on weakly
+        // ordered hosts (PS3 PPU) a relaxed load can observe jobs == 0 before
+        // the task's writes to its buffers/fields are visible to the waiter.
+        return m_data.jobs.load(std::memory_order_acquire) == 0;
     }
 
 private:
