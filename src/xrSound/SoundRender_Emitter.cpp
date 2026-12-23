@@ -256,6 +256,20 @@ void CSoundRender_Emitter::dispatch_prefill()
     if (filled_blocks >= sdef_target_count_prefill)
         return;
 
+#if defined(XR_PLATFORM_PS3)
+    /* PS3: decode synchronously in the caller. The async prefill task races
+     * with the Ogg stream / temp_buf ring on the second PPU thread; the PS3
+     * backend has a 42.7 ms prefill buffer and decodes a 100 ms block fast
+     * enough here until a dedicated audio thread is introduced. */
+    size_t next_block_to_fill = (current_block + filled_blocks) % sdef_target_count_prefill;
+    while (filled_blocks < sdef_target_count_prefill)
+    {
+        auto& block = temp_buf[next_block_to_fill];
+        fill_block(block.data(), block.size());
+        next_block_to_fill = (next_block_to_fill + 1) % sdef_target_count_prefill;
+        filled_blocks++;
+    }
+#else
     /* Publish the task pointer before pushing it: if the worker finishes
      * before AddTask() returned, storing the pointer afterwards would leave a
      * stale completed task behind (and a later prefill could run while
@@ -279,6 +293,7 @@ void CSoundRender_Emitter::dispatch_prefill()
 
     prefill_task.store(&task, std::memory_order_release);
     TaskScheduler->PushTask(task);
+#endif
 }
 
 void CSoundRender_Emitter::discard_prefilled_blocks()
