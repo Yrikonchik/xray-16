@@ -5,8 +5,9 @@
 # built; re-enable them one at a time together with the target that consumes
 # them (xrCDB -> OPCODE, xrEngine -> imgui, xrGame -> luabind/LuaJIT/ODE/GameSpy).
 if (XRAY_PS3)
-    message(STATUS "Externals: skipped for the PS3 build "
-                   "(LuaJIT, luabind, xrLuaFix, OPCODE, ode, GameSpy, imgui)")
+    message(STATUS "Externals: PS3 build enables OPCODE for xrCDB; skips "
+                   "(LuaJIT, luabind, xrLuaFix, ode, GameSpy, imgui)")
+    add_subdirectory(OPCODE)
     return()
 endif()
 
