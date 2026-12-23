@@ -256,7 +256,11 @@ void CSoundRender_Emitter::dispatch_prefill()
     if (filled_blocks >= sdef_target_count_prefill)
         return;
 
-    const auto task = &TaskScheduler->AddTask([this]
+    /* Publish the task pointer before pushing it: if the worker finishes
+     * before AddTask() returned, storing the pointer afterwards would leave a
+     * stale completed task behind (and a later prefill could run while
+     * wait_prefill() waits on that stale task instead of the new one). */
+    Task& task = TaskScheduler->CreateTask([this]
     {
         size_t next_block_to_fill = (current_block + filled_blocks) % sdef_target_count_prefill;
 
@@ -273,7 +277,8 @@ void CSoundRender_Emitter::dispatch_prefill()
         prefill_task.store(nullptr, std::memory_order_release);
     });
 
-    prefill_task.store(task, std::memory_order_release);
+    prefill_task.store(&task, std::memory_order_release);
+    TaskScheduler->PushTask(task);
 }
 
 void CSoundRender_Emitter::discard_prefilled_blocks()
@@ -286,7 +291,10 @@ void CSoundRender_Emitter::discard_prefilled_blocks()
 void CSoundRender_Emitter::wait_prefill() const
 {
     if (const auto task = prefill_task.load(std::memory_order_acquire))
+    {
         TaskScheduler->Wait(*task);
+        prefill_task.store(nullptr, std::memory_order_release);
+    }
 }
 
 u32 CSoundRender_Emitter::get_bytes_total() const
