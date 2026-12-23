@@ -1,0 +1,124 @@
+#include "stdafx.h"
+
+#include "SoundRender_TargetPS3.h"
+#include "SoundRender_Emitter.h"
+#include "SoundRender_Source.h"
+
+CSoundRender_TargetPS3::CSoundRender_TargetPS3() = default;
+
+bool CSoundRender_TargetPS3::configure_voice()
+{
+    if (!m_pEmitter)
+        return false;
+    const CSoundRender_Source* const source = m_pEmitter->source();
+    if (!source)
+        return false;
+    const SoundDataInfo& info = source->data_info();
+    ps3audio::VoiceFormat format;
+    format.format = info.format == SoundFormat::Float32 ? ps3audio::SampleFormat::float32
+                                                        : ps3audio::SampleFormat::pcm16_le;
+    format.channels = info.channels;
+    format.sample_rate = info.samplesPerSec;
+    if (!m_voice.configure(format, 1.0f, 1.0f, ps3audio::kSinkSampleRate))
+    {
+        Msg("! sound: PS3 unsupported source format (%u ch, %u Hz, %u bits)",
+            (unsigned)info.channels, (unsigned)info.samplesPerSec, (unsigned)info.bitsPerSample);
+        return false;
+    }
+    return true;
+}
+
+bool CSoundRender_TargetPS3::_initialize()
+{
+    return true;
+}
+
+void CSoundRender_TargetPS3::_destroy()
+{
+    m_voice = ps3audio::PcmVoice();
+}
+
+void CSoundRender_TargetPS3::_restart()
+{
+    _destroy();
+    _initialize();
+}
+
+void CSoundRender_TargetPS3::start(CSoundRender_Emitter* E)
+{
+    inherited::start(E);
+    m_voice = ps3audio::PcmVoice();
+    configure_voice();
+    fill_parameters();
+}
+
+void CSoundRender_TargetPS3::render()
+{
+    inherited::render();
+}
+
+void CSoundRender_TargetPS3::rewind()
+{
+    inherited::rewind();
+    configure_voice();
+    fill_parameters();
+}
+
+void CSoundRender_TargetPS3::stop()
+{
+    inherited::stop();
+    m_voice = ps3audio::PcmVoice();
+}
+
+void CSoundRender_TargetPS3::update()
+{
+    inherited::update();
+}
+
+void CSoundRender_TargetPS3::fill_parameters()
+{
+    R_ASSERT1_CURE(m_pEmitter, { return; });
+    inherited::fill_parameters();
+
+    const auto& src = m_pEmitter->p_source;
+    float gain = m_pEmitter->smooth_volume;
+    clamp(gain, EPS_S, 1.f);
+    m_voice.set_gain(gain);
+
+    float pitch = src.freq;
+    if (!m_pEmitter->bIgnoringTimeFactor)
+        pitch *= psSoundTimeFactor;
+    clamp(pitch, EPS_L, 100.f);
+    m_voice.set_pitch(pitch);
+}
+
+u32 CSoundRender_TargetPS3::mix(float* output, u32 output_frames)
+{
+    if (!output || output_frames == 0 || !m_pEmitter)
+        return 0;
+
+    u32 produced = 0;
+    while (produced < output_frames)
+    {
+        if (m_voice.needs_input())
+        {
+            const std::pair<u8*, size_t> block = m_pEmitter->obtain_block();
+            if (!block.first || block.second == 0)
+                break;
+            const SoundDataInfo& info = m_pEmitter->source()->data_info();
+            const size_t bytes_per_frame = static_cast<size_t>(info.bitsPerSample / 8) * info.channels;
+            if (bytes_per_frame == 0)
+                break;
+            const size_t frames = block.second / bytes_per_frame;
+            if (frames == 0 || !m_voice.set_block(block.first, frames))
+                break;
+        }
+
+        const size_t mixed = m_voice.mix(output + produced * ps3audio::kSinkChannels,
+            output_frames - produced);
+        if (mixed == 0)
+            break;
+        produced += static_cast<u32>(mixed);
+    }
+    return produced;
+}

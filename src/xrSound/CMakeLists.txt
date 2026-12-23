@@ -11,6 +11,15 @@ target_sources_grouped(
     SoundRender_Core_StartStop.cpp
 )
 
+if (XRAY_PS3)
+target_sources_grouped(
+    TARGET xrSound
+    NAME "Core\\PS3"
+    FILES
+    SoundRender_CorePS3.cpp
+    SoundRender_CorePS3.h
+)
+else()
 target_sources_grouped(
     TARGET xrSound
     NAME "Core\\OpenAL"
@@ -20,6 +29,7 @@ target_sources_grouped(
     SoundRender_CoreA.cpp
     SoundRender_CoreA.h
 )
+endif()
 
 target_sources_grouped(
     TARGET xrSound
@@ -28,6 +38,7 @@ target_sources_grouped(
     SoundRender_Effects.h
 )
 
+if (NOT XRAY_PS3)
 target_sources_grouped(
     TARGET xrSound
     NAME "Effects\\OpenAL"
@@ -35,6 +46,7 @@ target_sources_grouped(
     SoundRender_EffectsA_EAX.cpp
     SoundRender_EffectsA_EAX.h
 )
+endif()
 
 target_sources_grouped(
     TARGET xrSound
@@ -92,6 +104,15 @@ target_sources_grouped(
     SoundRender_Target.h
 )
 
+if (XRAY_PS3)
+target_sources_grouped(
+    TARGET xrSound
+    NAME "Target\\PS3"
+    FILES
+    SoundRender_TargetPS3.cpp
+    SoundRender_TargetPS3.h
+)
+else()
 target_sources_grouped(
     TARGET xrSound
     NAME "Target\\OpenAL"
@@ -99,6 +120,7 @@ target_sources_grouped(
     SoundRender_TargetA.cpp
     SoundRender_TargetA.h
 )
+endif()
 
 #target_sources_grouped(
 #    TARGET xrSound
@@ -131,11 +153,15 @@ target_link_libraries(xrSound
     xrAPI
     xrCDB
     xrMaterialSystem
-    OpenAL::OpenAL
     Ogg::Ogg
     Vorbis::Vorbis
     Vorbis::VorbisFile
 )
+if (XRAY_PS3)
+    target_link_libraries(xrSound PRIVATE ps3audio)
+else()
+    target_link_libraries(xrSound PRIVATE OpenAL::OpenAL)
+endif()
 
 target_compile_definitions(xrSound
     PRIVATE

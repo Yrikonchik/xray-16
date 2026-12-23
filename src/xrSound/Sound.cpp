@@ -1,6 +1,10 @@
 #include "stdafx.h"
 
+#if defined(XR_PLATFORM_PS3)
+#include "SoundRender_CorePS3.h"
+#else
 #include "SoundRender_CoreA.h"
+#endif
 
 XRSOUND_API u32 snd_device_id = u32(-1);
 
@@ -12,7 +16,11 @@ void CSoundManager::CreateDevicesList()
 
     static bool noSound = strstr(Core.Params, "-nosound");
 
+#if defined(XR_PLATFORM_PS3)
+    SoundRender = xr_new<CSoundRender_CorePS3>(*this);
+#else
     SoundRender = xr_new<CSoundRender_CoreA>(*this);
+#endif
 
     if (!noSound)
         SoundRender->_initialize_devices_list();

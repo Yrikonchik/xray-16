@@ -1,0 +1,33 @@
+#pragma once
+
+#include "SoundRender_Target.h"
+#include "ps3_mix.h"
+
+class CSoundRender_Source;
+
+class CSoundRender_TargetPS3 : public CSoundRender_Target
+{
+    using inherited = CSoundRender_Target;
+
+    ps3audio::PcmVoice m_voice;
+
+    bool configure_voice();
+
+public:
+    CSoundRender_TargetPS3();
+
+    bool _initialize() override;
+    void _destroy() override;
+    void _restart() override;
+
+    void start(CSoundRender_Emitter* E) override;
+    void render() override;
+    void rewind() override;
+    void stop() override;
+    void update() override;
+    void fill_parameters() override;
+
+    // Mix this target's current emitter into an interleaved stereo block.
+    // Returns the number of output frames produced (the caller zeroes the block).
+    u32 mix(float* output, u32 output_frames);
+};
