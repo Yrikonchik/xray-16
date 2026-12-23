@@ -189,6 +189,13 @@ void CSoundRender_CorePS3::pump_audio()
         }
         if (!any_active)
             return;
+
+        // Fill the ring with real mixed blocks before starting the port. The
+        // emitter's first Ogg prefill (10 x 100 ms) can take longer than the
+        // 8-block (42.7 ms) silence buffer; starting first would let the
+        // hardware underrun and desync the block ring.
+        for (u32 i = 0; i < m_layout.block_count; ++i)
+            m_ring->write_next(mix_filler, this);
         if (ps3audio::start_port(m_port) != 0)
         {
             Msg("! SOUND: PS3 audioPortStart failed");
