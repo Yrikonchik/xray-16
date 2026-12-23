@@ -103,6 +103,12 @@ void CSoundRender_TargetPS3::fill_parameters()
         pitch *= psSoundTimeFactor;
     clamp(pitch, EPS_L, 100.f);
     m_voice.set_pitch(pitch);
+    if (m_parameter_logs < 5)
+    {
+        Msg("[ps3] sound target: gain=%.4f pitch=%.4f (freq %.4f time %.4f)",
+            (double)gain, (double)pitch, (double)src.freq, (double)psSoundTimeFactor);
+        ++m_parameter_logs;
+    }
 }
 
 u32 CSoundRender_TargetPS3::mix(float* output, u32 output_frames)

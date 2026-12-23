@@ -17,6 +17,7 @@ class CSoundRender_TargetPS3 : public CSoundRender_Target
     u32 m_block_index = 0;
     u32 m_blocks_obtained = 0;
     u32 m_obtain_failures = 0;
+    u32 m_parameter_logs = 0;
 
     bool configure_voice();
 

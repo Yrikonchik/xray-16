@@ -95,6 +95,8 @@ void CSoundRender_CorePS3::_initialize()
     }
 
     supports_float_pcm = psSoundFlags.test(ss_UseFloat32);
+    m_dump = std::fopen("/dev_hdd0/tmp/ps3_sound_mix.raw", "wb");
+    m_dump_blocks = 0;
     inherited::_initialize();
 
     for (u32 tit = 0; tit < u32(psSoundTargets); ++tit)
@@ -137,6 +139,13 @@ void CSoundRender_CorePS3::_restart()
 
 void CSoundRender_CorePS3::_clear()
 {
+    if (m_dump != nullptr)
+    {
+        std::fclose(m_dump);
+        m_dump = nullptr;
+        Msg("[ps3] sound core: dumped %u mixed blocks to /dev_hdd0/tmp/ps3_sound_mix.raw",
+            (unsigned)m_dump_blocks);
+    }
     if (m_render_calls != 0)
         Msg("[ps3] sound core: renders %u, emptied blocks %u, empty renders %u, max blocks/render %u, "
             "ring underruns %u",
@@ -176,6 +185,13 @@ bool CSoundRender_CorePS3::mix_filler(float* block, const ps3audio::PcmLayout& l
     }
     if (self->m_master_volume != 1.0f)
         ps3audio::scale_block(block, layout.block_frames, layout.channels, self->m_master_volume);
+    if (self->m_dump != nullptr && self->m_dump_blocks < 320)
+    {
+        std::fwrite(block, sizeof(float), static_cast<size_t>(layout.block_frames) * layout.channels,
+            self->m_dump);
+        std::fflush(self->m_dump);
+        ++self->m_dump_blocks;
+    }
     return true;
 }
 
