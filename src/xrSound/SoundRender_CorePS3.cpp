@@ -95,8 +95,6 @@ void CSoundRender_CorePS3::_initialize()
     }
 
     supports_float_pcm = psSoundFlags.test(ss_UseFloat32);
-    m_dump = std::fopen("/dev_hdd0/tmp/ps3_sound_mix.raw", "wb");
-    m_dump_blocks = 0;
     inherited::_initialize();
 
     for (u32 tit = 0; tit < u32(psSoundTargets); ++tit)
@@ -117,16 +115,8 @@ void CSoundRender_CorePS3::_initialize()
 
     for (u32 i = 0; i < m_layout.block_count; ++i)
         m_ring->write_next(mix_filler, this);
-    if (ps3audio::start_port(m_port) != 0)
-    {
-        Msg("! SOUND: PS3 audioPortStart failed");
-        close_audio();
-        bPresent = false;
-        return;
-    }
-    m_port_started = true;
 
-    Msg("* SOUND: PS3 libaudio: port %u, %lu ch, %lu blocks, %u targets, %s PCM",
+    Msg("* SOUND: PS3 libaudio: port %u, %lu ch, %lu blocks, %u targets, %s PCM (starts on first voice)",
         (unsigned)m_port.number, (unsigned long)m_port.config.channelCount,
         (unsigned long)m_port.config.numBlocks, (unsigned)m_ps3_targets.size(),
         supports_float_pcm ? "float32" : "pcm16");
@@ -139,13 +129,6 @@ void CSoundRender_CorePS3::_restart()
 
 void CSoundRender_CorePS3::_clear()
 {
-    if (m_dump != nullptr)
-    {
-        std::fclose(m_dump);
-        m_dump = nullptr;
-        Msg("[ps3] sound core: dumped %u mixed blocks to /dev_hdd0/tmp/ps3_sound_mix.raw",
-            (unsigned)m_dump_blocks);
-    }
     if (m_render_calls != 0)
         Msg("[ps3] sound core: renders %u, emptied blocks %u, empty renders %u, max blocks/render %u, "
             "ring underruns %u",
@@ -185,13 +168,6 @@ bool CSoundRender_CorePS3::mix_filler(float* block, const ps3audio::PcmLayout& l
     }
     if (self->m_master_volume != 1.0f)
         ps3audio::scale_block(block, layout.block_frames, layout.channels, self->m_master_volume);
-    if (self->m_dump != nullptr && self->m_dump_blocks < 320)
-    {
-        std::fwrite(block, sizeof(float), static_cast<size_t>(layout.block_frames) * layout.channels,
-            self->m_dump);
-        std::fflush(self->m_dump);
-        ++self->m_dump_blocks;
-    }
     return true;
 }
 
@@ -200,6 +176,26 @@ void CSoundRender_CorePS3::pump_audio()
     if (!m_ring)
         return;
     ++m_render_calls;
+    if (!m_port_started)
+    {
+        bool any_active = false;
+        for (CSoundRender_TargetPS3* target : m_ps3_targets)
+        {
+            if (target->get_emitter() && target->get_Rendering())
+            {
+                any_active = true;
+                break;
+            }
+        }
+        if (!any_active)
+            return;
+        if (ps3audio::start_port(m_port) != 0)
+        {
+            Msg("! SOUND: PS3 audioPortStart failed");
+            return;
+        }
+        m_port_started = true;
+    }
     u32 pumped = 0;
     for (u32 i = 0; i < 64; ++i)
     {

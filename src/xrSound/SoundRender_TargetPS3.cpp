@@ -103,12 +103,6 @@ void CSoundRender_TargetPS3::fill_parameters()
         pitch *= psSoundTimeFactor;
     clamp(pitch, EPS_L, 100.f);
     m_voice.set_pitch(pitch);
-    if (m_parameter_logs < 5)
-    {
-        Msg("[ps3] sound target: gain=%.4f pitch=%.4f (freq %.4f time %.4f)",
-            (double)gain, (double)pitch, (double)src.freq, (double)psSoundTimeFactor);
-        ++m_parameter_logs;
-    }
 }
 
 u32 CSoundRender_TargetPS3::mix(float* output, u32 output_frames)
@@ -138,7 +132,6 @@ u32 CSoundRender_TargetPS3::mix(float* output, u32 output_frames)
             const u32 next = m_block_index ^ 1u;
             m_block[next].resize(block.second);
             std::memcpy(m_block[next].data(), block.first, block.second);
-            const u32 block_number = m_blocks_obtained;
             if (!m_voice.set_block(m_block[next].data(), frames))
             {
                 ++m_obtain_failures;
@@ -147,27 +140,6 @@ u32 CSoundRender_TargetPS3::mix(float* output, u32 output_frames)
             }
             m_block_index = next;
             ++m_blocks_obtained;
-            if (block_number < 3 || (block_number % 5) == 0)
-            {
-                float first = 0.0f;
-                float second = 0.0f;
-                if (info.format == SoundFormat::Float32 && block.second >= 8)
-                {
-                    std::memcpy(&first, m_block[next].data(), sizeof(float));
-                    std::memcpy(&second, m_block[next].data() + sizeof(float), sizeof(float));
-                }
-                else if (block.second >= 4)
-                {
-                    const u8* const p = m_block[next].data();
-                    const s16 a = static_cast<s16>(p[0] | (p[1] << 8));
-                    const s16 b = static_cast<s16>(p[2] | (p[3] << 8));
-                    first = static_cast<float>(a) / 32768.0f;
-                    second = static_cast<float>(b) / 32768.0f;
-                }
-                Msg("[ps3] sound target: block %u frames=%u bytes=%u first %.5f %.5f",
-                    (unsigned)block_number, (unsigned)frames, (unsigned)block.second,
-                    (double)first, (double)second);
-            }
         }
 
         const size_t mixed = m_voice.mix(output + produced * ps3audio::kSinkChannels,
