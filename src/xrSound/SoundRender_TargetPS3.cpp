@@ -1,5 +1,7 @@
 #include "stdafx.h"
 
+#include <cstring>
+
 #include "SoundRender_TargetPS3.h"
 #include "SoundRender_Emitter.h"
 #include "SoundRender_Source.h"
@@ -36,6 +38,9 @@ bool CSoundRender_TargetPS3::_initialize()
 void CSoundRender_TargetPS3::_destroy()
 {
     m_voice = ps3audio::PcmVoice();
+    m_block[0].clear();
+    m_block[1].clear();
+    m_block_index = 0;
 }
 
 void CSoundRender_TargetPS3::_restart()
@@ -110,8 +115,14 @@ u32 CSoundRender_TargetPS3::mix(float* output, u32 output_frames)
             if (bytes_per_frame == 0)
                 break;
             const size_t frames = block.second / bytes_per_frame;
-            if (frames == 0 || !m_voice.set_block(block.first, frames))
+            if (frames == 0)
                 break;
+            const u32 next = m_block_index ^ 1u;
+            m_block[next].resize(block.second);
+            std::memcpy(m_block[next].data(), block.first, block.second);
+            if (!m_voice.set_block(m_block[next].data(), frames))
+                break;
+            m_block_index = next;
         }
 
         const size_t mixed = m_voice.mix(output + produced * ps3audio::kSinkChannels,

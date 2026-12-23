@@ -10,6 +10,11 @@ class CSoundRender_TargetPS3 : public CSoundRender_Target
     using inherited = CSoundRender_Target;
 
     ps3audio::PcmVoice m_voice;
+    // Copy the emitter's block before handing it to PcmVoice: the emitter's
+    // prefill task reuses its temp_buf ring as soon as obtain_block() returns.
+    // Two buffers keep the previous block valid until set_block() returns.
+    xr_vector<u8> m_block[2];
+    u32 m_block_index = 0;
 
     bool configure_voice();
 
