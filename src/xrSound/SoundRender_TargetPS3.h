@@ -15,6 +15,8 @@ class CSoundRender_TargetPS3 : public CSoundRender_Target
     // Two buffers keep the previous block valid until set_block() returns.
     xr_vector<u8> m_block[2];
     u32 m_block_index = 0;
+    u32 m_blocks_obtained = 0;
+    u32 m_obtain_failures = 0;
 
     bool configure_voice();
 

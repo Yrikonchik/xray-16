@@ -137,6 +137,11 @@ void CSoundRender_CorePS3::_restart()
 
 void CSoundRender_CorePS3::_clear()
 {
+    if (m_render_calls != 0)
+        Msg("[ps3] sound core: renders %u, emptied blocks %u, empty renders %u, max blocks/render %u, "
+            "ring underruns %u",
+            (unsigned)m_render_calls, (unsigned)m_pumped_blocks, (unsigned)m_empty_pumps,
+            (unsigned)m_max_pump_blocks, m_ring ? (unsigned)m_ring->underrun_blocks() : 0u);
     for (auto* target : m_ps3_targets)
     {
         target->_destroy();
@@ -178,6 +183,8 @@ void CSoundRender_CorePS3::pump_audio()
 {
     if (!m_ring)
         return;
+    ++m_render_calls;
+    u32 pumped = 0;
     for (u32 i = 0; i < 64; ++i)
     {
         bool received = false;
@@ -186,7 +193,13 @@ void CSoundRender_CorePS3::pump_audio()
             break;
         if (m_ring->write_next(mix_filler, this) == nullptr)
             break;
+        ++pumped;
     }
+    m_pumped_blocks += pumped;
+    if (pumped == 0)
+        ++m_empty_pumps;
+    if (pumped > m_max_pump_blocks)
+        m_max_pump_blocks = pumped;
 }
 
 void CSoundRender_CorePS3::render()

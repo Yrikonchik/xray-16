@@ -27,6 +27,9 @@ bool CSoundRender_TargetPS3::configure_voice()
             (unsigned)info.channels, (unsigned)info.samplesPerSec, (unsigned)info.bitsPerSample);
         return false;
     }
+    Msg("[ps3] sound target: voice format=%u ch=%u rate=%u bits=%u block=%u",
+        (unsigned)info.format, (unsigned)info.channels, (unsigned)info.samplesPerSec,
+        (unsigned)info.bitsPerSample, (unsigned)info.bytesPerBuffer);
     return true;
 }
 
@@ -37,10 +40,15 @@ bool CSoundRender_TargetPS3::_initialize()
 
 void CSoundRender_TargetPS3::_destroy()
 {
+    if (m_blocks_obtained != 0 || m_obtain_failures != 0)
+        Msg("[ps3] sound target: obtained %u blocks, failures %u", (unsigned)m_blocks_obtained,
+            (unsigned)m_obtain_failures);
     m_voice = ps3audio::PcmVoice();
     m_block[0].clear();
     m_block[1].clear();
     m_block_index = 0;
+    m_blocks_obtained = 0;
+    m_obtain_failures = 0;
 }
 
 void CSoundRender_TargetPS3::_restart()
@@ -109,7 +117,11 @@ u32 CSoundRender_TargetPS3::mix(float* output, u32 output_frames)
         {
             const std::pair<u8*, size_t> block = m_pEmitter->obtain_block();
             if (!block.first || block.second == 0)
+            {
+                ++m_obtain_failures;
+                Msg("[ps3] sound target: obtain_block empty/failed");
                 break;
+            }
             const SoundDataInfo& info = m_pEmitter->source()->data_info();
             const size_t bytes_per_frame = static_cast<size_t>(info.bitsPerSample / 8) * info.channels;
             if (bytes_per_frame == 0)
@@ -120,9 +132,36 @@ u32 CSoundRender_TargetPS3::mix(float* output, u32 output_frames)
             const u32 next = m_block_index ^ 1u;
             m_block[next].resize(block.second);
             std::memcpy(m_block[next].data(), block.first, block.second);
+            const u32 block_number = m_blocks_obtained;
             if (!m_voice.set_block(m_block[next].data(), frames))
+            {
+                ++m_obtain_failures;
+                Msg("[ps3] sound target: set_block failed (%u frames)", (unsigned)frames);
                 break;
+            }
             m_block_index = next;
+            ++m_blocks_obtained;
+            if (block_number < 3 || (block_number % 5) == 0)
+            {
+                float first = 0.0f;
+                float second = 0.0f;
+                if (info.format == SoundFormat::Float32 && block.second >= 8)
+                {
+                    std::memcpy(&first, m_block[next].data(), sizeof(float));
+                    std::memcpy(&second, m_block[next].data() + sizeof(float), sizeof(float));
+                }
+                else if (block.second >= 4)
+                {
+                    const u8* const p = m_block[next].data();
+                    const s16 a = static_cast<s16>(p[0] | (p[1] << 8));
+                    const s16 b = static_cast<s16>(p[2] | (p[3] << 8));
+                    first = static_cast<float>(a) / 32768.0f;
+                    second = static_cast<float>(b) / 32768.0f;
+                }
+                Msg("[ps3] sound target: block %u frames=%u bytes=%u first %.5f %.5f",
+                    (unsigned)block_number, (unsigned)frames, (unsigned)block.second,
+                    (double)first, (double)second);
+            }
         }
 
         const size_t mixed = m_voice.mix(output + produced * ps3audio::kSinkChannels,
