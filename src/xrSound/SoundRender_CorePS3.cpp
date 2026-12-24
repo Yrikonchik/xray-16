@@ -1,6 +1,5 @@
 #include "stdafx.h"
 
-#include <cstdio>
 #include <cstring>
 
 #include "SoundRender_CorePS3.h"
@@ -61,7 +60,9 @@ void CSoundRender_CorePS3::_initialize()
     }
     m_audio_initialized = true;
 
-    s32 rc = ps3audio::open_port(m_port, AUDIO_PORT_2CH, AUDIO_BLOCK_8, 1.0f);
+    // 32 blocks = 170.7 ms: enough headroom for the ~60 Hz main-thread pump
+    // (8 blocks / 42.7 ms was marginal when a frame ran long).
+    s32 rc = ps3audio::open_port(m_port, AUDIO_PORT_2CH, AUDIO_BLOCK_32, 1.0f);
     if (rc == 0)
     {
         m_port_open = true;
@@ -98,8 +99,7 @@ void CSoundRender_CorePS3::_initialize()
     }
 
     supports_float_pcm = psSoundFlags.test(ss_UseFloat32);
-    m_dump_data.resize(320u * m_layout.block_frames * m_layout.channels);
-    m_dump_blocks = 0;
+    m_mix_scratch.resize(static_cast<size_t>(m_layout.block_frames) * m_layout.channels);
     inherited::_initialize();
 
     for (u32 tit = 0; tit < u32(psSoundTargets); ++tit)
@@ -134,20 +134,6 @@ void CSoundRender_CorePS3::_restart()
 
 void CSoundRender_CorePS3::_clear()
 {
-    if (!m_dump_data.empty() && m_dump_blocks != 0)
-    {
-        const size_t samples = static_cast<size_t>(m_dump_blocks) * m_layout.block_frames * m_layout.channels;
-        std::FILE* file = std::fopen("/dev_hdd0/tmp/ps3_sound_mix.raw", "wb");
-        if (file != nullptr)
-        {
-            std::fwrite(m_dump_data.data(), sizeof(float), samples, file);
-            std::fclose(file);
-            Msg("[ps3] sound core: wrote %u mixed blocks (%u bytes) to /dev_hdd0/tmp/ps3_sound_mix.raw",
-                (unsigned)m_dump_blocks, (unsigned)(samples * sizeof(float)));
-        }
-    }
-    m_dump_data.clear();
-    m_dump_blocks = 0;
     if (m_render_calls != 0)
         Msg("[ps3] sound core: renders %u, emptied blocks %u, empty renders %u, max blocks/render %u, "
             "ring underruns %u",
@@ -179,22 +165,21 @@ void CSoundRender_CorePS3::set_master_volume(float f)
 bool CSoundRender_CorePS3::mix_filler(float* block, const ps3audio::PcmLayout& layout, void* user)
 {
     CSoundRender_CorePS3* const self = static_cast<CSoundRender_CorePS3*>(user);
-    ps3audio::fill_silence(block, layout.block_frames, layout.channels);
+    const size_t block_samples = static_cast<size_t>(layout.block_frames) * layout.channels;
+    if (self->m_mix_scratch.size() < block_samples)
+    {
+        self->m_mix_scratch.resize(block_samples);
+    }
+    float* const mix = self->m_mix_scratch.data();
+    ps3audio::fill_silence(mix, layout.block_frames, layout.channels);
     for (CSoundRender_TargetPS3* target : self->m_ps3_targets)
     {
         if (target->get_emitter() && target->get_Rendering())
-            target->mix(block, layout.block_frames);
+            target->mix(mix, layout.block_frames);
     }
     if (self->m_master_volume != 1.0f)
-        ps3audio::scale_block(block, layout.block_frames, layout.channels, self->m_master_volume);
-    const size_t block_samples = static_cast<size_t>(layout.block_frames) * layout.channels;
-    if (self->m_dump_blocks < 320 &&
-        (static_cast<size_t>(self->m_dump_blocks) + 1) * block_samples <= self->m_dump_data.size())
-    {
-        std::memcpy(self->m_dump_data.data() + static_cast<size_t>(self->m_dump_blocks) * block_samples,
-            block, block_samples * sizeof(float));
-        ++self->m_dump_blocks;
-    }
+        ps3audio::scale_block(mix, layout.block_frames, layout.channels, self->m_master_volume);
+    std::memcpy(block, mix, block_samples * sizeof(float));
     return true;
 }
 
@@ -219,7 +204,7 @@ void CSoundRender_CorePS3::pump_audio()
 
         // Fill the ring with real mixed blocks before starting the port. The
         // emitter's first Ogg prefill (10 x 100 ms) can take longer than the
-        // 8-block (42.7 ms) silence buffer; starting first would let the
+        // 32-block (170.7 ms) silence buffer; starting first would let the
         // hardware underrun and desync the block ring.
         for (u32 i = 0; i < m_layout.block_count; ++i)
             m_ring->write_next(mix_filler, this);
