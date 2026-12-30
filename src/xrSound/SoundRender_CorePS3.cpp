@@ -10,13 +10,36 @@ CSoundRender_CorePS3::CSoundRender_CorePS3(CSoundManager& p)
 {
 }
 
+CSoundRender_CorePS3::~CSoundRender_CorePS3()
+{
+    stop_feeder();
+}
+
 void CSoundRender_CorePS3::_initialize_devices_list()
 {
     bPresent = true;
 }
 
+void CSoundRender_CorePS3::stop_feeder()
+{
+    m_feeder_stop.store(true, std::memory_order_release);
+    if (m_feeder.joinable())
+        m_feeder.join();
+}
+
+void CSoundRender_CorePS3::start_feeder()
+{
+    if (m_feeder.joinable())
+        return;
+    m_feeder_stop.store(false, std::memory_order_release);
+    m_feeder = std::thread(&CSoundRender_CorePS3::feeder_loop, this);
+    if (!m_feeder.joinable())
+        Msg("! SOUND: PS3 audio feeder thread failed to start; falling back to main-thread pump");
+}
+
 void CSoundRender_CorePS3::close_audio()
 {
+    stop_feeder();
     if (m_ring)
     {
         xr_delete(m_ring);
@@ -99,7 +122,18 @@ void CSoundRender_CorePS3::_initialize()
     }
 
     supports_float_pcm = psSoundFlags.test(ss_UseFloat32);
-    m_mix_scratch.resize(static_cast<size_t>(m_layout.block_frames) * m_layout.channels);
+    const size_t block_samples = static_cast<size_t>(m_layout.block_frames) * m_layout.channels;
+    m_mix_scratch.resize(block_samples);
+    m_mix_queue.resize(static_cast<size_t>(kMixQueueBlocks) * block_samples);
+    m_feeder_scratch.resize(block_samples);
+    m_queue_head = 0;
+    m_queue_tail = 0;
+    m_queue_count = 0;
+    m_max_queue_count = 0;
+    m_render_calls = 0;
+    m_mixed_blocks = 0;
+    m_feeder_blocks = 0;
+    m_feeder_timeouts = 0;
     inherited::_initialize();
 
     for (u32 tit = 0; tit < u32(psSoundTargets); ++tit)
@@ -118,10 +152,7 @@ void CSoundRender_CorePS3::_initialize()
         }
     }
 
-    for (u32 i = 0; i < m_layout.block_count; ++i)
-        m_ring->write_next(mix_filler, this);
-
-    Msg("* SOUND: PS3 libaudio: port %u, %lu ch, %lu blocks, %u targets, %s PCM (starts on first voice)",
+    Msg("* SOUND: PS3 libaudio: port %u, %lu ch, %lu blocks, %u targets, %s PCM (feeder thread, starts on first voice)",
         (unsigned)m_port.number, (unsigned long)m_port.config.channelCount,
         (unsigned long)m_port.config.numBlocks, (unsigned)m_ps3_targets.size(),
         supports_float_pcm ? "float32" : "pcm16");
@@ -134,11 +165,13 @@ void CSoundRender_CorePS3::_restart()
 
 void CSoundRender_CorePS3::_clear()
 {
+    stop_feeder();
     if (m_render_calls != 0)
-        Msg("[ps3] sound core: renders %u, emptied blocks %u, empty renders %u, max blocks/render %u, "
-            "ring underruns %u",
-            (unsigned)m_render_calls, (unsigned)m_pumped_blocks, (unsigned)m_empty_pumps,
-            (unsigned)m_max_pump_blocks, m_ring ? (unsigned)m_ring->underrun_blocks() : 0u);
+        Msg("[ps3] sound core: renders %u, mixed blocks %u, feeder blocks %u, feeder timeouts %u, "
+            "max queue %u, ring underruns %u",
+            (unsigned)m_render_calls, (unsigned)m_mixed_blocks, (unsigned)m_feeder_blocks,
+            (unsigned)m_feeder_timeouts, (unsigned)m_max_queue_count,
+            m_ring ? (unsigned)m_ring->underrun_blocks() : 0u);
     for (auto* target : m_ps3_targets)
     {
         target->_destroy();
@@ -183,9 +216,100 @@ bool CSoundRender_CorePS3::mix_filler(float* block, const ps3audio::PcmLayout& l
     return true;
 }
 
-void CSoundRender_CorePS3::pump_audio()
+bool CSoundRender_CorePS3::copy_filler(float* block, const ps3audio::PcmLayout& layout, void* user)
 {
-    if (!m_ring)
+    const FeederCopy* const copy = static_cast<const FeederCopy*>(user);
+    if (copy == nullptr || !copy->valid || copy->data == nullptr)
+        return false;
+    std::memcpy(block, copy->data, ps3audio::pcm_block_bytes(layout));
+    return true;
+}
+
+void CSoundRender_CorePS3::fill_mix_queue()
+{
+    const size_t block_samples = static_cast<size_t>(m_layout.block_frames) * m_layout.channels;
+    if (m_mix_queue.size() < static_cast<size_t>(kMixQueueBlocks) * block_samples)
+        return;
+    for (;;)
+    {
+        u32 tail = 0;
+        {
+            std::lock_guard<std::mutex> lock(m_queue_mutex);
+            if (m_queue_count >= kMixQueueBlocks)
+                break;
+            tail = m_queue_tail;
+        }
+        float* const destination = m_mix_queue.data() + static_cast<size_t>(tail) * block_samples;
+        mix_filler(destination, m_layout, this);
+        ++m_mixed_blocks;
+        {
+            std::lock_guard<std::mutex> lock(m_queue_mutex);
+            m_queue_tail = (tail + 1u) % kMixQueueBlocks;
+            ++m_queue_count;
+            if (m_queue_count > m_max_queue_count)
+                m_max_queue_count = m_queue_count;
+        }
+    }
+}
+
+bool CSoundRender_CorePS3::write_next_queued_block()
+{
+    const size_t block_samples = static_cast<size_t>(m_layout.block_frames) * m_layout.channels;
+    bool have_block = false;
+    {
+        std::lock_guard<std::mutex> lock(m_queue_mutex);
+        if (m_queue_count != 0 && m_feeder_scratch.size() >= block_samples)
+        {
+            const float* const source =
+                m_mix_queue.data() + static_cast<size_t>(m_queue_head) * block_samples;
+            std::memcpy(m_feeder_scratch.data(), source, block_samples * sizeof(float));
+            m_queue_head = (m_queue_head + 1u) % kMixQueueBlocks;
+            --m_queue_count;
+            have_block = true;
+        }
+    }
+    FeederCopy copy;
+    copy.data = m_feeder_scratch.data();
+    copy.valid = have_block;
+    if (m_ring == nullptr || m_ring->write_next(copy_filler, &copy) == nullptr)
+        return false;
+    ++m_feeder_blocks;
+    return true;
+}
+
+void CSoundRender_CorePS3::feeder_loop()
+{
+    while (!m_feeder_stop.load(std::memory_order_acquire))
+    {
+        bool received = false;
+        const s32 rc = ps3audio::wait_event(m_port, 10 * 1000, received);
+        if (rc != 0 || !received)
+        {
+            if (!m_feeder_stop.load(std::memory_order_acquire))
+                ++m_feeder_timeouts;
+            continue;
+        }
+        if (!write_next_queued_block())
+            break;
+    }
+}
+
+void CSoundRender_CorePS3::pump_audio_main_fallback()
+{
+    for (u32 i = 0; i < 64; ++i)
+    {
+        bool received = false;
+        if (ps3audio::wait_event(m_port, 1, received) != 0 || !received)
+            break;
+        if (!write_next_queued_block())
+            break;
+    }
+}
+
+void CSoundRender_CorePS3::render()
+{
+    inherited::render();
+    if (m_ring == nullptr)
         return;
     ++m_render_calls;
     if (!m_port_started)
@@ -202,39 +326,32 @@ void CSoundRender_CorePS3::pump_audio()
         if (!any_active)
             return;
 
-        // Fill the ring with real mixed blocks before starting the port. The
-        // emitter's first Ogg prefill (10 x 100 ms) can take longer than the
-        // 32-block (170.7 ms) silence buffer; starting first would let the
-        // hardware underrun and desync the block ring.
+        {
+            std::lock_guard<std::mutex> lock(m_queue_mutex);
+            m_queue_head = 0;
+            m_queue_tail = 0;
+            m_queue_count = 0;
+        }
+        // Fill the hardware ring with real mixed blocks before starting the
+        // port, then queue another 64 blocks ahead so a slow render frame
+        // cannot starve the audio feeder thread.
         for (u32 i = 0; i < m_layout.block_count; ++i)
-            m_ring->write_next(mix_filler, this);
+        {
+            if (m_ring->write_next(mix_filler, this) == nullptr)
+                break;
+            ++m_mixed_blocks;
+        }
+        fill_mix_queue();
         if (ps3audio::start_port(m_port) != 0)
         {
             Msg("! SOUND: PS3 audioPortStart failed");
             return;
         }
         m_port_started = true;
+        start_feeder();
+        return;
     }
-    u32 pumped = 0;
-    for (u32 i = 0; i < 64; ++i)
-    {
-        bool received = false;
-        // A nonzero timeout is required for polling; 0 means "no timeout" in LV2.
-        if (ps3audio::wait_event(m_port, 1, received) != 0 || !received)
-            break;
-        if (m_ring->write_next(mix_filler, this) == nullptr)
-            break;
-        ++pumped;
-    }
-    m_pumped_blocks += pumped;
-    if (pumped == 0)
-        ++m_empty_pumps;
-    if (pumped > m_max_pump_blocks)
-        m_max_pump_blocks = pumped;
-}
-
-void CSoundRender_CorePS3::render()
-{
-    inherited::render();
-    pump_audio();
+    fill_mix_queue();
+    if (!m_feeder.joinable())
+        pump_audio_main_fallback();
 }
