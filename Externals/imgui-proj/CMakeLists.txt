@@ -11,12 +11,19 @@ target_sources(xrImGui PRIVATE
     "${IMGUI_DIR}/imgui_tables.cpp"
     "${IMGUI_DIR}/imgui_widgets.cpp"
     "${IMGUI_DIR}/imgui_internal.h"
-    "${IMGUI_DIR}/backends/imgui_impl_opengl3.cpp"
-    "${IMGUI_DIR}/backends/imgui_impl_opengl3.h"
     "${IMGUI_DIR}/imstb_rectpack.h"
     "${IMGUI_DIR}/imstb_textedit.h"
     "${IMGUI_DIR}/imstb_truetype.h"
 )
+
+# PS3: the OpenGL3 backend needs dlfcn.h and an OpenGL loader; the PS3
+# renderer talks to RSX directly, so xrEngine only needs the ImGui core.
+if (NOT XRAY_PS3)
+    target_sources(xrImGui PRIVATE
+        "${IMGUI_DIR}/backends/imgui_impl_opengl3.cpp"
+        "${IMGUI_DIR}/backends/imgui_impl_opengl3.h"
+    )
+endif()
 
 target_include_directories(xrImGui
     PUBLIC

@@ -5,9 +5,24 @@
 # built; re-enable them one at a time together with the target that consumes
 # them (xrCDB -> OPCODE, xrEngine -> imgui, xrGame -> luabind/LuaJIT/ODE/GameSpy).
 if (XRAY_PS3)
-    message(STATUS "Externals: PS3 build enables OPCODE for xrCDB; skips "
-                   "(LuaJIT, luabind, xrLuaFix, ode, GameSpy, imgui)")
+    message(STATUS "Externals: PS3 build enables OPCODE, luabind, xrLuaFix, "
+                   "imgui and a PS3-STUB Lua C API; skips (LuaJIT JIT engine, ode, GameSpy)")
     add_subdirectory(OPCODE)
+
+    # PS3-STUB: LuaJIT has no PPC64 backend, so xrLuaFix/luabind link against a
+    # no-op Lua C API stub instead. Scripts do not run yet; this only satisfies
+    # the engine's script symbols and keeps the API surface buildable.
+    add_library(xrLuaJIT STATIC
+        "${PS3_PLATFORM_DIR}/lua/lua_ps3_stub.c"
+    )
+    target_include_directories(xrLuaJIT PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/LuaJIT/src"
+    )
+    target_compile_options(xrLuaJIT PRIVATE -Wall)
+
+    add_subdirectory(luabind)
+    add_subdirectory(xrLuaFix)
+    add_subdirectory(imgui-proj)
     return()
 endif()
 
