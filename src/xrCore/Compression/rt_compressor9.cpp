@@ -8,9 +8,10 @@
 #define HEAP_ALLOC(var, size) lzo_align_t __LZO_MMODEL var[((size) + (sizeof(lzo_align_t) - 1)) / sizeof(lzo_align_t)]
 
 #if defined(XR_PLATFORM_PS3)
-// PS3: see rt_compressor.cpp - no LZO compression on the PS3 yet, so this
-// 448 KiB array is not worth its TLS cost in every thread.
-static lzo_voidp rtc9_wrkmem = nullptr;
+// PS3: allocate the work memory on first compress use instead of paying a
+// 448 KiB TLS array in every thread. Our LZO1X-1/999 encoder only needs the
+// LZO1X_1_MEM_COMPRESS hash table (64 KiB of real data on the PPU).
+static thread_local lzo_voidp rtc9_wrkmem = nullptr;
 #else
 thread_local HEAP_ALLOC(rtc9_wrkmem, LZO1X_999_MEM_COMPRESS);
 #endif
@@ -84,6 +85,11 @@ u32 rtc9_compress(void* dst, u32 dst_len, const void* src, u32 src_len)
     [[maybe_unused]] int r;
 
     rtc9_initialize();
+
+#if defined(XR_PLATFORM_PS3)
+    if (rtc9_wrkmem == nullptr)
+        rtc9_wrkmem = xr_malloc(LZO1X_1_MEM_COMPRESS);
+#endif
 
     if (_LZO_Dictionary)
     {
