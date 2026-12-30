@@ -16,9 +16,9 @@ class CSoundRender_CorePS3 : public CSoundRender_Core
 
     // A dedicated feeder thread waits on libaudio block events and copies
     // pre-mixed blocks into the hardware ring. The main render thread mixes
-    // ahead into this RAM queue (64 blocks = 341 ms, 128 KiB), so a slow game
-    // frame cannot starve the 32-block (170.7 ms) hardware ring.
-    static constexpr u32 kMixQueueBlocks = 64;
+    // ahead into this RAM queue (128 blocks = 682.7 ms, 256 KiB), so a slow
+    // game frame cannot starve the 32-block (170.7 ms) hardware ring.
+    static constexpr u32 kMixQueueBlocks = 128;
 
     struct FeederCopy
     {

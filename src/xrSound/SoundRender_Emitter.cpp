@@ -234,11 +234,23 @@ void CSoundRender_Emitter::fill_block(void* ptr, u32 size)
 std::pair<u8*, size_t> CSoundRender_Emitter::obtain_block()
 {
     wait_prefill();
+#if defined(XR_PLATFORM_PS3)
+    if (filled_blocks <= 0)
+    {
+        // Incremental PS3 prefill keeps at most one block ahead; if the mixer
+        // asks for another block before the next render() refills, decode it
+        // here instead of handing back a stale slot.
+        fill_block(temp_buf[current_block].data(), temp_buf[current_block].size());
+    }
+    else
+        --filled_blocks;
+#else
+    --filled_blocks;
+#endif
     const std::pair result = { temp_buf[current_block].data(), temp_buf[current_block].size() };
     ++current_block;
     if (current_block >= sdef_target_count_prefill)
         current_block = 0;
-    --filled_blocks;
     return std::move(result);
 }
 
@@ -258,16 +270,18 @@ void CSoundRender_Emitter::dispatch_prefill()
 
 #if defined(XR_PLATFORM_PS3)
     /* PS3: decode synchronously in the caller. The async prefill task races
-     * with the Ogg stream / temp_buf ring on the second PPU thread; the PS3
-     * backend has a 42.7 ms prefill buffer and decodes a 100 ms block fast
-     * enough here until a dedicated audio thread is introduced. */
-    size_t next_block_to_fill = (current_block + filled_blocks) % sdef_target_count_prefill;
-    while (filled_blocks < sdef_target_count_prefill)
+     * with the Ogg stream / temp_buf ring on the second PPU thread. Decoding a
+     * full 10-block (1 s) lookahead in one call stalled the main thread long
+     * enough to drain the RAM mix queue when several emitters started at once
+     * (ring underruns on hardware), so keep only one 100 ms block ahead and
+     * let obtain_block() decode on demand if needed. */
+    constexpr int kPs3PreFillBlocks = 1;
+    if (filled_blocks < kPs3PreFillBlocks)
     {
+        const size_t next_block_to_fill = (current_block + filled_blocks) % sdef_target_count_prefill;
         auto& block = temp_buf[next_block_to_fill];
         fill_block(block.data(), block.size());
-        next_block_to_fill = (next_block_to_fill + 1) % sdef_target_count_prefill;
-        filled_blocks++;
+        ++filled_blocks;
     }
 #else
     /* Publish the task pointer before pushing it: if the worker finishes
