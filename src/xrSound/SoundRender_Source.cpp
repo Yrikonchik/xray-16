@@ -3,6 +3,7 @@
 #include "SoundRender_Core.h"
 #include "SoundRender_Source.h"
 
+#include <cstring>
 #include <vorbis/vorbisfile.h>
 
 CSoundRender_Source::~CSoundRender_Source() { unload(); }
@@ -204,6 +205,67 @@ bool CSoundRender_Source::LoadWave(pcstr pName)
     m_info = {};
 
     const vorbis_comment* ovm = ov_comment(&ovf, -1);
+#if defined(XR_PLATFORM_PS3)
+    /* The game's Ogg comment block is a binary little-endian record; IReader
+     * reads host (big-endian) fields, which made every PS3 source reject the
+     * comment and fall back to minDist=1/maxDist=300/baseVolume=1. */
+    if (ovm->comments)
+    {
+        const u8* const raw = reinterpret_cast<const u8*>(ovm->user_comments[0]);
+        const int length = ovm->comment_lengths[0];
+        const auto read_u32 = [raw, length](int offset) -> u32
+        {
+            if (offset < 0 || offset + 4 > length)
+                return 0;
+            return u32(raw[offset]) | (u32(raw[offset + 1]) << 8) | (u32(raw[offset + 2]) << 16) |
+                (u32(raw[offset + 3]) << 24);
+        };
+        const auto read_float = [&read_u32](int offset) -> float
+        {
+            const u32 bits = read_u32(offset);
+            float value = 0.0f;
+            std::memcpy(&value, &bits, sizeof(value));
+            return value;
+        };
+        const u32 vers = read_u32(0);
+        if (vers == 0x0001 && length >= 16)
+        {
+            m_info.minDist = read_float(4);
+            m_info.maxDist = read_float(8);
+            m_info.baseVolume = 1.f;
+            m_info.gameType = read_u32(12);
+            m_info.maxAIDist = m_info.maxDist;
+        }
+        else if (vers == 0x0002 && length >= 20)
+        {
+            m_info.minDist = read_float(4);
+            m_info.maxDist = read_float(8);
+            m_info.baseVolume = read_float(12);
+            m_info.gameType = read_u32(16);
+            m_info.maxAIDist = m_info.maxDist;
+        }
+        else if (vers == OGG_COMMENT_VERSION && length >= 24)
+        {
+            m_info.minDist = read_float(4);
+            m_info.maxDist = read_float(8);
+            m_info.baseVolume = read_float(12);
+            m_info.gameType = read_u32(16);
+            m_info.maxAIDist = read_float(20);
+        }
+        else
+        {
+#ifndef MASTER_GOLD
+            Log("! Invalid ogg-comment version, file: ", pName);
+#endif
+        }
+    }
+    else
+    {
+#ifndef MASTER_GOLD
+        Log("! Missing ogg-comment, file: ", pName);
+#endif
+    }
+#else
     if (ovm->comments)
     {
         IReader F(ovm->user_comments[0], ovm->comment_lengths[0]);
@@ -245,6 +307,7 @@ bool CSoundRender_Source::LoadWave(pcstr pName)
         Log("! Missing ogg-comment, file: ", pName);
 #endif
     }
+#endif
 
     R_ASSERT3_CURE(m_info.maxAIDist >= 0.1f && m_info.maxDist >= 0.1f, "Invalid max distance.", pName,
     {
