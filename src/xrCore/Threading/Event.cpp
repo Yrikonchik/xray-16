@@ -2,8 +2,26 @@
 
 #include "Event.hpp"
 
-Event::Event(std::nullptr_t) noexcept { handle = nullptr; }
-Event::Event(void* event) noexcept { handle = event; }
+/* PSL1GHT's PTE pthread_mutex_destroy()/pthread_cond_destroy() cannot handle
+ * uninitialized handles; Event(nullptr)/Event(handle) are used by
+ * CRenderDevice::PresentationFinished, so initialize the POSIX primitives in
+ * every constructor (not just Event()). */
+Event::Event(std::nullptr_t) noexcept : handle(nullptr)
+{
+#if defined(XR_PLATFORM_POSIX)
+    m_id.signaled = false;
+    pthread_mutex_init(&m_id.mutex, nullptr);
+    pthread_cond_init(&m_id.cond, nullptr);
+#endif
+}
+Event::Event(void* event) noexcept : handle(event)
+{
+#if defined(XR_PLATFORM_POSIX)
+    m_id.signaled = false;
+    pthread_mutex_init(&m_id.mutex, nullptr);
+    pthread_cond_init(&m_id.cond, nullptr);
+#endif
+}
 #if defined(XR_PLATFORM_WINDOWS)
 Event::Event() noexcept { handle = (void*)CreateEvent(NULL, FALSE, FALSE, NULL); }
 Event::~Event() noexcept { CloseHandle(handle); }
